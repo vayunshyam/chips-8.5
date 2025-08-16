@@ -2,9 +2,8 @@ class MoviesController < ApplicationController
   before_action :force_index_redirect, only: [:index]
 
   def show
-    id = params[:id] # retrieve movie ID from URI route
-    @movie = Movie.find(id) # look up movie by unique ID
-    # will render app/views/movies/show.<extension> by default
+    id = params[:id]
+    @movie = Movie.find(id)
   end
 
   def index
@@ -12,14 +11,11 @@ class MoviesController < ApplicationController
     @movies = Movie.with_ratings(ratings_list, sort_by)
     @ratings_to_show_hash = ratings_hash
     @sort_by = sort_by
-    # remember the correct settings for next time
     session['ratings'] = ratings_list
     session['sort_by'] = @sort_by
   end
 
-  def new
-    # default: render 'new' template
-  end
+  def new; end
 
   def create
     @movie = Movie.create!(movie_params)
@@ -45,11 +41,39 @@ class MoviesController < ApplicationController
     redirect_to movies_path
   end
 
+  # Step 3: validations + model call
+  def search_tmdb
+    @movies = []
+
+    title        = params[:search_terms].to_s.strip
+    release_year = params[:release_year].presence
+    language     = case params[:language]
+                   when 'en'  then 'en-US'
+                   else nil
+                   end
+
+    if params.key?(:search_terms)
+      if title.blank?
+        flash.now[:warning] = 'Please fill in all required fields!'
+      else
+        @movies = Movie.find_in_tmdb({ title: title, release_year: release_year, language: language })
+        flash.now[:warning] = 'No movies found with given parameters!' if @movies.blank?
+      end
+    end
+    # renders search_tmdb.html.erb
+  end
+
+  # Step 8: save selected movie and return to /search
+  def add_movie
+    @movie = Movie.create!(movie_params)
+    flash[:notice] = "#{@movie.title} was successfully added to RottenPotatoes."
+    redirect_to search_movies_path
+  end
+
   private
 
   def force_index_redirect
     return unless !params.key?(:ratings) || !params.key?(:sort_by)
-
     flash.keep
     url = movies_path(sort_by: sort_by, ratings: ratings_hash)
     redirect_to url
@@ -60,10 +84,15 @@ class MoviesController < ApplicationController
   end
 
   def ratings_hash
-    ratings_list.to_h { |item| [item, "1"] }
+    ratings_list.to_h { |item| [item, '1'] }
   end
 
   def sort_by
     params[:sort_by] || session[:sort_by] || 'id'
+  end
+
+  # strong params already permit what we need
+  def movie_params
+    params.require(:movie).permit(:title, :rating, :description, :release_date)
   end
 end
